@@ -27,7 +27,10 @@ class CacheService:
     ):
         _local_cache[key] = value
 
-        await self._redis.set(key , json.dumps(value) , ex=ttl)
+        if not await self._redis.set(key , json.dumps(value) , ex=ttl):
+            logger.warning("Cached set failed")
+
+
 
     async def _get(
         self,

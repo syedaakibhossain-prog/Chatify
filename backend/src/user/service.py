@@ -77,7 +77,7 @@ class UserService:
             logger.warning("cached read failled" , exc_info=True)
             chached_user = None
 
-        if not chached_user:
+        if  chached_user is None:
             try:
                 res = await self.repo.get_user_by_id(
                     db,
