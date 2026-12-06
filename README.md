@@ -99,12 +99,14 @@ chatify/
 │       ├── model.py              # ORM models: User, Conversation, Member, Message
 │       ├── dependences.py        # Shared FastAPI dependencies (get_user, etc.)
 │       ├── utils.py              # Shared utility helpers
-│       ├── authentication/       # Register, login, refresh, logout, /me
+│       ├──authentication/        # Register, login, refresh, logout, /me
+│       ├── cache/                #CacheService (_set , _get , _delete)
 │       ├── user/                 # User search and profile endpoints
 │       ├── converseation/        # Conversation CRUD
 │       ├── message/              # Message history and send (REST fallback)
 │       ├── realtime/             # WebSocket endpoint, connection manager, event handler
-│       └── redis/                # Redis client, rate limiter, rate limit configs
+│       ├──redis/                # Redis client, rate limiter, rate limit configs
+│       └──shared_dependices/    #shere instances   
 └── frontend/
     └── src/
         ├── App.tsx               # Route definitions and auth guard
