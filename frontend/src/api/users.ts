@@ -7,8 +7,8 @@ export interface UserSearchResult {
   last_seen: string;
 }
 
-/** GET /user/search?username={username} → UserSearchResult */
+/** GET /api/v1/users/search?username={username} → UserSearchResult */
 export const usersApi = {
   search: (username: string) =>
-    api.get<UserSearchResult>(`user/search?username=${encodeURIComponent(username)}`),
+    api.get<UserSearchResult>(`api/v1/users/search?username=${encodeURIComponent(username)}`),
 };

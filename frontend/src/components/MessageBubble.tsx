@@ -23,10 +23,7 @@ export default function MessageBubble({ message, isMine }: Props) {
   if (message.pending) bubbleClass += " pending";
   if (message.failed) bubbleClass += " failed";
 
-  // Support both created_at and created_st (typo in backend type)
-  const timestamp =
-    (message as unknown as { created_at?: string }).created_at ??
-    message.created_st;
+  const timestamp = message.created_at;
 
   return (
     <div className={rowClass}>

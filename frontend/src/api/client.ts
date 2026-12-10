@@ -1,4 +1,4 @@
-type HttpMethod = "GET" | "POST";
+type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 interface RequestOption{
   method?: HttpMethod;
@@ -42,7 +42,7 @@ let refreshing: Promise<boolean> | null = null;
 export let onSessionExpired: () => void = () => { };
 export const setSessionExpiredHandler = (fn:() => void) => {onSessionExpired = fn}
 
-function refeshSession(): Promise<boolean>{
+function refreshSession(): Promise<boolean>{
   refreshing ??= fetch(buildUrl("api/v1/auth/refresh"), { method: "POST", credentials: "include" })
     .then((r) => r.ok)
     .catch(() => false)
@@ -53,18 +53,19 @@ function refeshSession(): Promise<boolean>{
 async function request<T>(path: string, opts: RequestOption = {} , retried=false): Promise<T> {
 
   const url = buildUrl(path);
+  const isFormData = typeof FormData !== "undefined" && opts.body instanceof FormData;
 
   const res = await fetch(url, {
     method: opts.method ?? "GET",
-    headers: opts.body ? { "Content-Type": "application/json" } : undefined,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    headers: opts.body && !isFormData ? { "Content-Type": "application/json" } : undefined,
+    body: opts.body ? (isFormData ? (opts.body as FormData) : JSON.stringify(opts.body)) : undefined,
     credentials: "include",
     signal: opts.signal,
   });
 
   if (res.status === 401 && !shouldSkipRefresh(path)) {
     if (!retried) {
-      if (await refeshSession()) return request<T>(path, opts, true);
+      if (await refreshSession()) return request<T>(path, opts, true);
     }
     onSessionExpired();
   }
@@ -75,7 +76,7 @@ async function request<T>(path: string, opts: RequestOption = {} , retried=false
 
   // Safely parse — non-JSON bodies (HTML error pages, plain text) must not
   // throw a raw SyntaxError; surface them as a proper ApiError instead.
-  let data: unknown = null;
+  let data: unknown;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
@@ -94,5 +95,8 @@ async function request<T>(path: string, opts: RequestOption = {} , retried=false
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) => request<T>(path, { method: "POST", body })
+  post: <T>(path: string, body?: unknown) => request<T>(path, { method: "POST", body }),
+  put: <T>(path: string, body?: unknown) => request<T>(path, { method: "PUT", body }),
+  patch: <T>(path: string, body?: unknown) => request<T>(path, { method: "PATCH", body }),
+  delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };

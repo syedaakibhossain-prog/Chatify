@@ -12,7 +12,7 @@ from src.user.schemas import UserSearchResults
 from src.user.service import UserService
 
 router = APIRouter(
-    prefix="/user",
+    prefix="/api/v1/users",
     tags=["user"]
 )
 

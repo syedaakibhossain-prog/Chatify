@@ -1,9 +1,14 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_LOCAL_ORIGIN_REGEX = re.compile(
+    r"^(http|https)://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$|^exp://.*$"
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -45,52 +50,63 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
 
     # ─── Database ────────────────────────────────────────
-    DATABASE_URL: str = "sqlite+aiosqlite:///./database.db"
+    DATABASE_URL: str
 
     # ─── Auth ────────────────────────────────────────────
-    JWT_ACCESS_SECRET_KEY: str = "dev-access-secret-change-me"
-    JWT_REFRESH_SECRET_KEY: str = "dev-refresh-secret-change-me"
-    ENCRYPTION_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-    REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 30   # 30 days
-
+    JWT_ACCESS_SECRET_KEY: str
+    JWT_REFRESH_SECRET_KEY: str
+    ENCRYPTION_ALGORITHM: str
+    ACCESS_TOKEN_EXPIRE_MINUTES: int
+    REFRESH_TOKEN_EXPIRE_MINUTES: int
 
 
     # ─── Redis ───────────────────────────────────────────
     REDIS_URL: str = "redis://localhost:6379/0"
-    rate_limit_enabled: bool = True
-    trusted_proxy: bool = False               # True behind nginx/cloudflare
+    rate_limit_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("rate_limit_enabled", "RATE_LIMIT_ENABLED"),
+    )
+    trusted_proxy: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("trusted_proxy", "TRUSTED_PROXY"),
+    )               # True behind nginx/cloudflare
 
     # ─── Realtime ────────────────────────────────────────
     SECONDS_TO_SEND_USER_STATUS: int = 60
 
+    # ─── Cookies ─────────────────────────────────────────
+    COOKIE_SECURE: bool | None = None
+    COOKIE_SAMESITE: Literal["lax", "strict", "none"] | None = None
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.COOKIE_SECURE is not None:
+            return self.COOKIE_SECURE
+        return self.ENVIRONMENT == "production"
+
+    @property
+    def cookie_samesite(self) -> Literal["lax", "strict", "none"]:
+        if self.COOKIE_SAMESITE is not None:
+            return self.COOKIE_SAMESITE
+        return "none" if self.ENVIRONMENT == "production" else "lax"
+
+    def is_origin_allowed(self, origin: str | None) -> bool:
+        if not origin:
+            return False
+        return origin in self.allowed_origins_list or bool(
+            _LOCAL_ORIGIN_REGEX.match(origin)
+        )
+
     # ─── Validators ──────────────────────────────────────
     @field_validator("JWT_ACCESS_SECRET_KEY", "JWT_REFRESH_SECRET_KEY")
     @classmethod
-    def secrets_must_differ(cls, v: str, info) -> str:
+    def secrets_must_differ(cls, v: str) -> str:
         """
         Pydantic field validator that enforces minimum security for JWT secrets.
 
         Rejects secrets shorter than 32 characters unless they start with the
         'dev-' prefix (which indicates a safe development default).
-
-        Parameters:
-          v (str): The secret value being validated.
-          info: Pydantic FieldValidationInfo object with context about the field.
-
-        Returns:
-          str: The validated secret value, unchanged.
-
-        Raises:
-          ValueError: If the secret is < 32 characters and is not a dev default.
         """
-        # Prevents copy-paste mistakes where both secrets are identical
-        other_field = (
-            "JWT_REFRESH_SECRET_KEY"
-            if info.field_name == "JWT_ACCESS_SECRET_KEY"
-            else "JWT_ACCESS_SECRET_KEY"
-        )
-        # Can't access other field directly in validator; skip check for simplicity
         if len(v) < 32 and not v.startswith("dev-"):
             raise ValueError("JWT secret must be at least 32 characters")
         return v
@@ -124,6 +140,10 @@ def get_settings() -> Settings:
         if settings.JWT_REFRESH_SECRET_KEY.startswith("dev-"):
             raise RuntimeError(
                 "JWT_REFRESH_SECRET_KEY must be set in production"
+            )
+        if settings.JWT_ACCESS_SECRET_KEY == settings.JWT_REFRESH_SECRET_KEY:
+            raise RuntimeError(
+                "JWT_ACCESS_SECRET_KEY and JWT_REFRESH_SECRET_KEY must differ in production"
             )
         if settings.DEBUG:
             raise RuntimeError("DEBUG must be False in production")

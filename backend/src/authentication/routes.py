@@ -23,6 +23,7 @@ from src.authentication.service import (
 from src.config import settings
 from src.database import get_db
 from src.dependences import get_user
+from src.model import User
 from src.redis.ratelimiter import rate_limit
 from src.redis.ratelimits import AUTH_LOGIN, AUTH_REFRESH, AUTH_REGISTER
 
@@ -44,28 +45,36 @@ def get_auth_service() -> AuthService:
 
 
 
+def set_access_cookie(
+    response: Response,
+    access_token: str,
+) -> None:
+    response.set_cookie(
+        key="access_token",
+        value=access_token,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        path="/",
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+
+
 def set_auth_cookies(
     response: Response,
     access_token: str,
     refresh_token: str,
 ) -> None:
-
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60,
-    )
+    set_access_cookie(response, access_token)
 
     response.set_cookie(
         key="refresh_token",
         value=refresh_token,
         httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES*60,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        path="/",
+        max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES * 60,
     )
 
 
@@ -95,11 +104,9 @@ async def register(
     )
 
     return UserResponse(
-        user_id=user.user_id,
+        user_id=user.id,
         username=user.username,
         email=user.email,
-        acces_token=access_token,
-        refresh_token=refresh_token,
     )
 
 
@@ -131,14 +138,10 @@ async def login(
         refresh_token,
     )
 
-
-
     return UserResponse(
         user_id=user.id,
         username=user.username,
         email=user.email,
-        acces_token=access_token,
-        refresh_token=refresh_token
     )
 
 
@@ -152,13 +155,9 @@ async def login(
 )
 async def refresh(
     response: Response,
-    refresh_token: str | None = Cookie(
-        default=None
-    ),
-    db: AsyncSession = Depends(get_db),
-    auth_service: AuthService = Depends(
-        get_auth_service
-    ),
+    db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    refresh_token: Annotated[str | None, Cookie()] = None,
 ):
 
     if not refresh_token:
@@ -175,21 +174,12 @@ async def refresh(
         )
     )
 
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
-    )
+    set_access_cookie(response, access_token)
 
     return UserResponse(
         user_id=user.id,
         username=user.username,
         email=user.email,
-        acces_token=access_token,
-        refresh_token=refresh_token
     )
 
 
@@ -205,10 +195,18 @@ async def logout(
 
     response.delete_cookie(
         key="access_token",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        path="/",
     )
 
     response.delete_cookie(
         key="refresh_token",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        path="/",
     )
 
 
@@ -221,14 +219,14 @@ async def logout(
     status_code=status.HTTP_200_OK,
 )
 async def get_current_user(
-    current_user=Depends(get_user),
+    current_user: Annotated[User, Depends(get_user)],
 ):
 
-    return {
-        "user_id" : current_user.id,
-        "username" : current_user.username,
-        "email" : current_user.email
-    }
+    return UserResponse(
+        user_id=current_user.id,
+        username=current_user.username,
+        email=current_user.email,
+    )
 
 """Reset password route"""
 # @router.post(

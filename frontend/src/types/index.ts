@@ -24,8 +24,9 @@ export interface Message{
   conversation_id: string;
   sender_id: string;
   content: string;
-  type: "text" | "image" | "file" | "system";
-  created_st: string;
+  message_type: "text" | "image" | "file" | "system";
+  created_at: string;
+  is_read?: boolean;
   is_deleted: boolean;
 
   pending?: boolean;
@@ -36,6 +37,7 @@ export interface Message{
 //response - messages list (API envelope)
 export interface MessagesResponse{
   messages: Message[];
+  has_more?: boolean;
 }
 
 /** @deprecated use Message instead */

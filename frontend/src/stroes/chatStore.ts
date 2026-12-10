@@ -33,6 +33,18 @@ interface ChatState {
   addConversation: (conv: Conversation) => void;
 }
 
+function bumpConversation(
+  conversations: Conversation[],
+  conversationId: string
+): Conversation[] {
+  const idx = conversations.findIndex((c) => c.id === conversationId);
+  if (idx <= 0) return conversations;
+  const next = [...conversations];
+  const [target] = next.splice(idx, 1);
+  next.unshift(target);
+  return next;
+}
+
 export const ChatStore = create<ChatState>((set, get) => {
   // Cleanup ref for WS subscription
   let _unsubscribe: (() => void) | null = null;
@@ -47,6 +59,7 @@ export const ChatStore = create<ChatState>((set, get) => {
           // avoid duplicates (might also come as ack)
           if (prev.find((m) => m.id === message.id)) return s;
           return {
+            conversations: bumpConversation(s.conversations, message.conversation_id),
             messages: {
               ...s.messages,
               [message.conversation_id]: [...prev, message],
@@ -64,6 +77,7 @@ export const ChatStore = create<ChatState>((set, get) => {
             .filter((m) => m.temp_id !== temp_id)          // remove optimistic
             .filter((m) => m.id !== message.id);            // avoid duplicates
           return {
+            conversations: bumpConversation(s.conversations, message.conversation_id),
             messages: {
               ...s.messages,
               [message.conversation_id]: [...updated, message],
@@ -100,7 +114,23 @@ export const ChatStore = create<ChatState>((set, get) => {
         break;
       }
 
-      case "read:update":
+      case "read:update": {
+        const { conversation_id, user_id } = msg;
+        set((s) => {
+          const prev = s.messages[conversation_id];
+          if (!prev) return s;
+          return {
+            messages: {
+              ...s.messages,
+              [conversation_id]: prev.map((m) =>
+                m.sender_id !== user_id ? { ...m, is_read: true } : m
+              ),
+            },
+          };
+        });
+        break;
+      }
+
       case "ready":
       case "pong":
       case "error":
@@ -184,21 +214,24 @@ export const ChatStore = create<ChatState>((set, get) => {
         conversation_id: conversationId,
         sender_id: "me",            // will be replaced by ack
         content,
-        type: "text",
-        created_st: new Date().toISOString(),
+        message_type: "text",
+        created_at: new Date().toISOString(),
         is_deleted: false,
         pending: true,
         temp_id: tempId,
       };
 
+      const sent = chatSocket.sendMessage(conversationId, content, tempId);
+      const entry: Message = sent
+        ? optimistic
+        : { ...optimistic, pending: false, failed: true };
+
       set((s) => ({
         messages: {
           ...s.messages,
-          [conversationId]: [...(s.messages[conversationId] ?? []), optimistic],
+          [conversationId]: [...(s.messages[conversationId] ?? []), entry],
         },
       }));
-
-      chatSocket.sendMessage(conversationId, content, tempId);
     },
 
     // ── addConversation ────────────────────────────────────────────

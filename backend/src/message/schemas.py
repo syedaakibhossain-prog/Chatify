@@ -15,7 +15,9 @@ class MessageOut(BaseModel) :
     content : str
     message_type : str
     created_at: datetime.datetime
+    is_read : bool = False
     is_deleted : bool
 
 class Messages(BaseModel) :
     messages : list[MessageOut]
+    has_more : bool = False

@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { ChatStore } from "../stroes/chatStore";
 import { chatSocket } from "../realtime/socket";
 
@@ -20,6 +20,13 @@ export default function MessageInput({ conversationId }: Props) {
       chatSocket.sendTypingStop(conversationId);
     }
   }, [conversationId]);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(typingTimerRef.current);
+      stopTyping();
+    };
+  }, [stopTyping]);
 
   function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     setText(e.target.value);

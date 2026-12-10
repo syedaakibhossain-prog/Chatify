@@ -1,7 +1,8 @@
+import datetime
 import uuid
 from typing import Annotated, TypeAlias
 
-from fastapi import APIRouter, Cookie, Depends
+from fastapi import APIRouter, Cookie, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.converseation.service import ConversationService
 from src.database import get_db
@@ -94,11 +95,15 @@ async def get_all_message(
     db : DbSession,
     conversation_id : uuid.UUID,
     user:Annotated[User , Depends(get_user)],
-    service : message_service
+    service : message_service,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    before: Annotated[datetime.datetime | None, Query()] = None,
 ) ->Messages :
 
     return await service.get_messages(
         db,
         conversation_id,
-        user.id
+        user.id,
+        limit=limit,
+        before=before,
     )

@@ -8,7 +8,6 @@ from src.authentication.reposetory import (
 from src.authentication.schemas import (
     LoginRequest,
     UserRequest,
-    UserResponse,
 )
 from src.authentication.utiles import (
     create_access_token,
@@ -48,7 +47,7 @@ class AuthService:
         self,
         user_request: UserRequest,
         db: AsyncSession,
-    ) -> tuple[UserResponse , str , str]:
+    ) -> tuple[User, str, str]:
         """
         Registers a new user account.
 
@@ -122,13 +121,9 @@ class AuthService:
         )
 
         return (
-            UserResponse(
-                user_id=created_user.id,
-                username=created_user.username,
-                email=created_user.email,
-            ),
+            created_user,
             access_token,
-            refresh_token
+            refresh_token,
         )
 
     async def login_user(

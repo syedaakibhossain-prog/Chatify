@@ -74,7 +74,9 @@ async def websocket_endpoint(
 ) -> None:
     # 1. Authenticate BEFORE accept
     origin = ws.headers.get("origin")
-    if origin not in settings.allowed_origins_list:
+    if (settings.ENVIRONMENT == "production" and not origin) or (
+        origin is not None and not settings.is_origin_allowed(origin)
+    ):
         await ws.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 

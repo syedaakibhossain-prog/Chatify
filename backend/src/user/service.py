@@ -65,35 +65,33 @@ class UserService:
     # @return: UserResults
     async def fun_search_user_by_id(
         self,
-        db:AsyncSession,
-        user_id:uuid.UUID,
+        db: AsyncSession,
+        user_id: uuid.UUID,
     ) -> UserResults | None:
-        cache_key = f"user{user_id}"
+        cache_key = f"user:{user_id}"
         try:
-            chached_user = await self.cache_ser._get(
-                key=cache_key
-            )
+            chached_user = await self.cache_ser._get(key=cache_key)
         except Exception:
-            logger.warning("cached read failled" , exc_info=True)
+            logger.warning("cached read failled", exc_info=True)
             chached_user = None
 
-        if  chached_user is None:
+        if chached_user is None:
             try:
                 res = await self.repo.get_user_by_id(
                     db,
                     user_id,
-                    cache_key
+                    cache_key,
                 )
 
                 if res is None:
                     raise HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND,
-                        detail="USER NOT FOUND"
+                        detail="USER NOT FOUND",
                     )
 
                 return UserResults(
                     id=res.id,
-                    username=res.username
+                    username=res.username,
                 )
             except HTTPException:
                 raise
@@ -101,10 +99,9 @@ class UserService:
                 logger.exception("fun_search_user_by_id failed")
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="Internal server error"
+                    detail="Internal server error",
                 ) from e
 
-        return UserResults(
-            id=chached_user.id,
-            username=chached_user.username
-        )
+        if isinstance(chached_user, UserResults):
+            return chached_user
+        return UserResults.model_validate(chached_user)

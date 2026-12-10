@@ -18,8 +18,8 @@ class UserRepo:
 
     def __init__(
         self,
-        cahe_ser:CacheService,
-        background_task:BackgroundTasks
+        cahe_ser: CacheService,
+        background_task: BackgroundTasks | None = None,
     ) -> None:
         self.cahe_ser = cahe_ser
         self.background_task = background_task
@@ -87,11 +87,14 @@ class UserRepo:
             username=res.username
         )
 
-        self.background_task.add_task(
-            self.cahe_ser._set,
-            cahe_key,
-            results.model_dump(mode="json")
-        )
-
+        payload = results.model_dump(mode="json")
+        if self.background_task is not None:
+            self.background_task.add_task(
+                self.cahe_ser._set,
+                cahe_key,
+                payload,
+            )
+        else:
+            await self.cahe_ser._set(cahe_key, payload)
 
         return results

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { ApiError } from "../api/client";
 import { usersApi } from "../api/users";
 import { conversationApi } from "../api/conversations";
 import { ChatStore } from "../stroes/chatStore";
@@ -14,24 +15,31 @@ export default function SearchUsers() {
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!query.trim()) {
+  function handleQueryChange(value: string) {
+    setQuery(value);
+    if (!value.trim()) {
+      clearTimeout(debounceRef.current);
       setOpen(false);
       setStatus("idle");
-      return;
+      setResult(null);
     }
+  }
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
 
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
       setStatus("loading");
       setOpen(true);
       try {
-        const user = await usersApi.search(query.trim());
+        const user = await usersApi.search(trimmed);
         setResult(user);
         setStatus("found");
-      } catch {
+      } catch (err) {
         setResult(null);
-        setStatus("notfound");
+        setStatus(err instanceof ApiError && err.status === 404 ? "notfound" : "error");
       }
     }, 400);
 
@@ -80,7 +88,7 @@ export default function SearchUsers() {
         className="search-input"
         placeholder="Search users to start a chat…"
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => handleQueryChange(e.target.value)}
         onFocus={() => query.trim() && setOpen(true)}
         autoComplete="off"
       />
@@ -109,6 +117,10 @@ export default function SearchUsers() {
 
           {status === "notfound" && (
             <div className="search-no-result">No user found for "{query}"</div>
+          )}
+
+          {status === "error" && (
+            <div className="search-no-result">Search failed. Please try again.</div>
           )}
         </div>
       )}

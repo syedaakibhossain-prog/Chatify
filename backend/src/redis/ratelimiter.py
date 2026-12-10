@@ -3,6 +3,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Annotated
 
 import redis.asyncio as redis
 from fastapi import Depends, HTTPException, Request, status
@@ -170,7 +171,7 @@ def rate_limit(
 
     async def _dependency(
         request: Request,
-        redis_client: redis.Redis = Depends(get_redis),
+        redis_client: Annotated[redis.Redis, Depends(get_redis)],
     ) -> None:
         limiter = RateLimiter(redis_client=redis_client)
         await limiter.check(scope, identity_fn(request), rate)
