@@ -12,3 +12,4 @@ class UserSearchResults(BaseModel):
 class UserResults(BaseModel):
     id:uuid.UUID
     username:str
+    last_seen:datetime.datetime | None = None

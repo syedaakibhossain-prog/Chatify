@@ -12,6 +12,9 @@ class Conversations(BaseModel):
 
 class ConversationResponse(ConversationId):
     other_username: str
+    other_user_id: uuid.UUID | None = None
+    is_online: bool = False
+    last_seen: datetime.datetime | None = None
 
 class ConversationDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)

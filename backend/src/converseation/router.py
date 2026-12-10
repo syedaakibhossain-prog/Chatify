@@ -96,6 +96,9 @@ async def create_conversation(
                 "conversation:new",
                 id=str(response.id),
                 other_username=sender.username,  # from Bob's perspective Alice started it
+                other_user_id=str(sender.id),
+                is_online=await manager.is_online(sender.id),
+                last_seen=sender.last_seen.isoformat() if sender.last_seen else None,
             )
         )
         # Also make sure the creator (Alice) is in the room

@@ -16,6 +16,9 @@ export interface PublicUser{
 export interface Conversation{
   id: string;
   other_username: string;
+  other_user_id?: string;
+  is_online?: boolean;
+  last_seen?: string | null;
 }
 
 //response - single message
@@ -81,6 +84,15 @@ export interface WsConversationNew {
   type: "conversation:new";
   id: string;
   other_username: string;
+  other_user_id?: string;
+  is_online?: boolean;
+  last_seen?: string | null;
+}
+export interface WsPresenceUpdate {
+  type: "presence:update";
+  user_id: string;
+  is_online: boolean;
+  last_seen?: string | null;
 }
 
 export type WsInbound =
@@ -91,4 +103,5 @@ export type WsInbound =
   | WsTypingUpdate
   | WsReadUpdate
   | WsError
-  | WsConversationNew;
+  | WsConversationNew
+  | WsPresenceUpdate;
