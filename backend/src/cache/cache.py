@@ -21,43 +21,47 @@ class CacheService:
 
     async def _set(
         self,
-        key:str,
-        value:Any,
-        ttl:int = 300
+        key: str,
+        value: Any,
+        ttl: int = 300,
     ):
         _local_cache[key] = value
-
-        if not await self._redis.set(key , json.dumps(value) , ex=ttl):
-            logger.warning("Cached set failed")
-
-
+        try:
+            if not await self._redis.set(key, json.dumps(value), ex=ttl):
+                logger.warning("Cached set failed for key=%s", key)
+        except Exception:
+            logger.warning("Redis set failed for key=%s", key, exc_info=True)
 
     async def _get(
         self,
-        key:str
+        key: str,
     ) -> Any | None:
-
         if key in _local_cache:
             return _local_cache[key]
 
-        raw = await self._redis.get(key)
+        try:
+            raw = await self._redis.get(key)
+        except Exception:
+            logger.warning("Redis get failed for key=%s", key, exc_info=True)
+            return None
+
         if raw:
             data = json.loads(raw)
-
             _local_cache[key] = data
-
             return data
 
         return None
 
     async def _delete(
         self,
-        key:str
+        key: str,
     ) -> None:
-
         if key in _local_cache:
             del _local_cache[key]
-        await self._redis.delete(key)
+        try:
+            await self._redis.delete(key)
+        except Exception:
+            logger.warning("Redis delete failed for key=%s", key, exc_info=True)
 
 #     async def _cache(
 #         self,

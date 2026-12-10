@@ -1,3 +1,4 @@
+import datetime
 import uuid
 from typing import Annotated, TypeAlias
 
@@ -98,15 +99,19 @@ class MessageService:
         self,
         db : AsyncSession,
         conversation_id : uuid.UUID,
-        user_id:uuid.UUID
+        user_id:uuid.UUID,
+        limit: int = 100,
+        before: datetime.datetime | None = None,
     ) -> Messages :
         """
-        Retrieves all messages from a conversation, ensuring the user is a member.
+        Retrieves messages from a conversation, ensuring the user is a member.
 
         Parameters:
           db (AsyncSession)           : The async database session.
           conversation_id (uuid.UUID) : The UUID of the conversation to fetch messages from.
           user_id (uuid.UUID)         : The UUID of the requesting user (used for membership check).
+          limit (int)                 : Maximum number of messages to return.
+          before (datetime | None)    : Optional timestamp cursor for older messages.
 
         Returns:
           Messages: A Pydantic wrapper containing a list of MessageOut schemas.
@@ -127,7 +132,9 @@ class MessageService:
 
         res = await self.message_repo.fecth_messages(
             db,
-            conversation_id
+            conversation_id,
+            limit=limit,
+            before=before,
         )
 
         return res

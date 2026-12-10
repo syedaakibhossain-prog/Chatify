@@ -1,6 +1,7 @@
 import uuid
 
 from sqlalchemy import and_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 from src.cache.cache import CacheService
@@ -43,15 +44,21 @@ class ConversetionRepo:
         unique_user_ids = list(dict.fromkeys(user_ids))
         conv = Conversation(pair_key=pair_key)
         db.add(conv)
-        await db.flush()
-
-        db.add_all(
+        try:
+            await db.flush()
+            db.add_all(
                 Member(conversation_id=conv.id, user_id=uid)
                 for uid in unique_user_ids
             )
-        await db.commit()
-        await db.refresh(conv)
-        return conv
+            await db.commit()
+            await db.refresh(conv)
+            return conv
+        except IntegrityError:
+            await db.rollback()
+            existing = await self._get_conv_by_pair_key(db, pair_key)
+            if existing is not None:
+                return existing
+            raise
 
     async def is_member(
         self,

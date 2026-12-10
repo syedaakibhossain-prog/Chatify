@@ -17,7 +17,17 @@ class BaseModel(DeclarativeBase):
     """
 
 
-DATABASE_URL = settings.DATABASE_URL
+def _normalize_async_db_url(url: str) -> str:
+    if url.startswith("sqlite:///"):
+        return url.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
+    if url.startswith("postgres://"):
+        return url.replace("postgres://", "postgresql+asyncpg://", 1)
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    return url
+
+
+DATABASE_URL = _normalize_async_db_url(settings.DATABASE_URL)
 _connect_args = {} if DATABASE_URL.startswith("sqlite") else {"ssl": "require"}
 
 engine = create_async_engine(

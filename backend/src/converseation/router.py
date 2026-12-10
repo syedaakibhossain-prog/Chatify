@@ -3,7 +3,7 @@ from typing import Annotated, TypeAlias
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.converseation.schemas import ConversationResponse
+from src.converseation.schemas import ConversationDetail, ConversationResponse
 from src.converseation.service import ConversationService
 from src.database import get_db
 from src.dependences import resolve_user_from_token
@@ -119,7 +119,7 @@ async def list_my_conversession(
         access_token
     )
 
-@router.get("/{conversation_id}" , response_model= None, dependencies=[Depends(rate_limit("conversation:get", CONVERSATION_LIST))])
+@router.get("/{conversation_id}" , response_model=ConversationDetail, dependencies=[Depends(rate_limit("conversation:get", CONVERSATION_LIST))])
 async def get_conversation(
     db:Dbsession,
     conversation_id:uuid.UUID,

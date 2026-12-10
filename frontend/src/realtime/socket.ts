@@ -2,10 +2,20 @@ import type { WsInbound } from "../types";
 
 type Listener = (msg: WsInbound) => void;
 
+function getWsUrl(): string {
+  const configured = (import.meta.env.VITE_WS_URL ?? "").replace(/\/+$/, "");
+  if (configured) {
+    return `${configured}/v1/realtime/ws`;
+  }
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${protocol}//${window.location.host}/v1/realtime/ws`;
+}
+
 /**
  * Singleton WebSocket client for the Chatify realtime channel.
  *
- * Connect via ws://127.0.0.1:5173/v1/realtime/ws (proxied by Vite to the backend).
+ * Uses VITE_WS_URL when configured, or falls back to the current origin
+ * (proxied by Vite to the backend in local dev).
  * Auth is done via HTTP-only cookies set at login — no token in the URL needed.
  */
 class ChatSocket {
@@ -21,8 +31,7 @@ class ChatSocket {
 
     this.shouldReconnect = true;
 
-
-    const url = "wss://chatify-xkst.onrender.com/v1/realtime/ws";
+    const url = getWsUrl();
 
     this.ws = new WebSocket(url);
 
@@ -63,14 +72,20 @@ class ChatSocket {
     this.ws = null;
   }
 
-  send(payload: Record<string, unknown>): void {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(payload));
-    }
+  isConnected(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN;
   }
 
-  sendMessage(conversationId: string, content: string, tempId: string): void {
-    this.send({
+  send(payload: Record<string, unknown>): boolean {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  }
+
+  sendMessage(conversationId: string, content: string, tempId: string): boolean {
+    return this.send({
       type: "message:send",
       conversation_id: conversationId,
       content,

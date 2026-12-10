@@ -16,7 +16,7 @@ function RequireAuth({ children }: { children: React.ReactElement }) {
       </div>
     );
   }
-  if (status !== "authentecated") return <Navigate to="/login" replace />;
+  if (status !== "authenticated") return <Navigate to="/login" replace />;
   return children;
 }
 

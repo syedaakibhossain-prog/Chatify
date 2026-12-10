@@ -19,7 +19,7 @@ export default function RegisterPage() {
     }
   }
 
-  if (status === "authentecated") return <Navigate to="/" replace />;
+  if (status === "authenticated") return <Navigate to="/" replace />;
 
   return (
     <div className="auth-bg">

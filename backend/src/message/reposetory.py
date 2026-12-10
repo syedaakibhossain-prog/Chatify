@@ -1,9 +1,10 @@
+import datetime
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.message.schemas import MessageOut, Messages
-from src.model import Message
+from src.model import Conversation, Message
 
 
 class MessageRepo:
@@ -11,28 +12,24 @@ class MessageRepo:
     Data access layer for Message records.
 
     Provides async methods to persist new messages and retrieve
-    all messages belonging to a specific conversation.
+    paginated messages belonging to a specific conversation.
     """
-
 
     async def send_message(
         self,
-        db : AsyncSession,
-        message: Message
-    ) -> MessageOut :
+        db: AsyncSession,
+        message: Message,
+    ) -> MessageOut:
         """
-        Persists a new Message to the database and returns its serialized form.
-
-        Parameters:
-          db (AsyncSession) : The async database session.
-          message (Message) : The Message ORM instance to insert (conversation_id, sender_id,
-                              and content must already be set).
-
-        Returns:
-          MessageOut: A Pydantic schema populated with the DB-generated fields (id, created_at, etc.).
+        Persists a new Message to the database, bumps the parent conversation's
+        updated_at timestamp, and returns the serialized message.
         """
-
         db.add(message)
+        await db.execute(
+            update(Conversation)
+            .where(Conversation.id == message.conversation_id)
+            .values(updated_at=func.now())
+        )
         await db.commit()
         await db.refresh(message)
 
@@ -43,33 +40,46 @@ class MessageRepo:
             content=message.content,
             message_type=message.message_type,
             created_at=message.created_at,
-            is_deleted=message.is_deleted
+            is_read=bool(message.is_read),
+            is_deleted=message.is_deleted,
         )
 
     async def fecth_messages(
         self,
-        db : AsyncSession,
-        conversation_id : uuid.UUID
-    ) -> Messages :
+        db: AsyncSession,
+        conversation_id: uuid.UUID,
+        limit: int = 100,
+        before: datetime.datetime | None = None,
+    ) -> Messages:
         """
-        Retrieves all messages in a given conversation.
-
-        Parameters:
-          db (AsyncSession)           : The async database session.
-          conversation_id (uuid.UUID) : The UUID of the conversation whose messages to fetch.
-
-        Returns:
-          Messages: A Pydantic wrapper containing a list of MessageOut schemas.
+        Retrieves messages in a given conversation in chronological order,
+        supporting cursor-based pagination via `before` and `limit`.
         """
+        stmt = select(Message).where(Message.conversation_id == conversation_id)
+        if before is not None:
+            stmt = stmt.where(Message.created_at < before)
 
-        query = await db.execute(
-            select(Message)
-            .where(
-                Message.conversation_id == conversation_id
-            )
-        )
+        stmt = stmt.order_by(Message.created_at.desc()).limit(limit + 1)
+        query = await db.execute(stmt)
+        rows = list(query.scalars().all())
 
-        res = query.scalars().all()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        rows.reverse()
+
         return Messages(
-            messages=[MessageOut.model_validate(m) for m in res]
+            messages=[
+                MessageOut(
+                    id=m.id,
+                    conversation_id=m.conversation_id,
+                    sender_id=m.sender_id,
+                    content=m.content,
+                    message_type=m.message_type,
+                    created_at=m.created_at,
+                    is_read=bool(m.is_read),
+                    is_deleted=m.is_deleted,
+                )
+                for m in rows
+            ],
+            has_more=has_more,
         )

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { AuthStore } from "../stroes/authStroes";
 import { ChatStore } from "../stroes/chatStore";
 import ConversationList from "../components/ConversationList";
@@ -16,19 +16,14 @@ export default function ChatPage() {
   const activeId = ChatStore((s) => s.activeConversationId);
   const setActiveConversation = ChatStore((s) => s.setActiveConversation);
 
-  // Mobile: true = show sidebar, false = show chat panel
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(true);
+  // Mobile: show sidebar when no conversation is active
+  const mobileSidebarOpen = !activeId;
 
   // Connect WS when chat page mounts, disconnect on unmount
   useEffect(() => {
     initSocket();
     return () => teardown();
   }, [initSocket, teardown]);
-
-  // When a conversation becomes active on mobile, switch to chat view
-  useEffect(() => {
-    if (activeId) setMobileSidebarOpen(false);
-  }, [activeId]);
 
   // Find the active conversation to show the header name
   const activeConversation = conversations.find((c) => c.id === activeId);
@@ -39,7 +34,6 @@ export default function ChatPage() {
   }
 
   function handleBackToSidebar() {
-    setMobileSidebarOpen(true);
     setActiveConversation(null);
   }
 

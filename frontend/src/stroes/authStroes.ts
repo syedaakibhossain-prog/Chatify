@@ -3,7 +3,7 @@ import type{ AuthUser } from "../types";
 import { authapi } from "../api/auth";
 import { setSessionExpiredHandler } from "../api/client";
 
-type AuthStatus = "idle" | "loading" | "authentecated" | "unauthenticated";
+type AuthStatus = "idle" | "loading" | "authenticated" | "unauthenticated";
 
 interface AuthState{
   user: AuthUser | null;
@@ -23,12 +23,12 @@ export const AuthStore = create<AuthState>((set) => ({
 
   bootstrap: async () => {
     // Already authenticated (e.g. just registered/logged in) — nothing to do.
-    if (AuthStore.getState().status === "authentecated") return;
+    if (AuthStore.getState().status === "authenticated") return;
 
     set({ status: "loading" });
     try {
       const user = await authapi.me();
-      set({ user, status: "authentecated" });
+      set({ user, status: "authenticated" });
     } catch {
       set({ user: null, status: "unauthenticated" });
     }
@@ -38,7 +38,7 @@ export const AuthStore = create<AuthState>((set) => ({
     set({ status: "loading", error: null });
     try {
       const user = await authapi.register(username, email, password);
-      set({ user, status: "authentecated" });
+      set({ user, status: "authenticated" });
     } catch(err) {
       set({
         status: "unauthenticated",
@@ -51,7 +51,7 @@ export const AuthStore = create<AuthState>((set) => ({
     set({ status: "loading", error: null });
     try {
       const user = await authapi.login(email, password);
-      set({ user, status: "authentecated" });
+      set({ user, status: "authenticated" });
     } catch (err) {
       set({
         status: "unauthenticated",

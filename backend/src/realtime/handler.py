@@ -315,5 +315,6 @@ class RealTimeHandler :
             "content": message.content,
             "message_type": message.message_type,
             "created_at": message.created_at.isoformat(),
+            "is_read": bool(getattr(message, "is_read", False)),
             "is_deleted": message.is_deleted,
         }

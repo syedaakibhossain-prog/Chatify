@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Annotated, TypeAlias
 
@@ -9,6 +10,8 @@ from src.converseation.schemas import ConversationResponse
 from src.dependences import resolve_user_from_token
 from src.model import Conversation
 from src.user.service import UserService
+
+logger = logging.getLogger(__name__)
 
 AccessToken : TypeAlias = Annotated[str | None , Cookie()]
 
@@ -156,27 +159,33 @@ class ConversationService:
     # @return:bool
     async def is_member(
         self,
-        db:AsyncSession,
-        conversation_id:uuid.UUID,
-        user_id:uuid.UUID
-    ) -> bool :
-        cache_key = f"member{conversation_id}:{user_id}"
-        cached =  await self._cache_service._get(key=cache_key)
-        if cached:
-            return cached
+        db: AsyncSession,
+        conversation_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> bool:
+        cache_key = f"member:{conversation_id}:{user_id}"
+        try:
+            cached = await self._cache_service._get(key=cache_key)
+            if cached:
+                return bool(cached)
+        except Exception:
+            logger.warning("member cache read failed", exc_info=True)
 
         _member = await self.repo.is_member(
             db=db,
             conversation_id=conversation_id,
-            user_id=user_id
+            user_id=user_id,
         )
 
         if _member is True:
-            await self._cache_service._set(
-                key=cache_key,
-                value=True,
-                ttl=300
-            )
+            try:
+                await self._cache_service._set(
+                    key=cache_key,
+                    value=True,
+                    ttl=300,
+                )
+            except Exception:
+                logger.warning("member cache write failed", exc_info=True)
 
         return _member
 
