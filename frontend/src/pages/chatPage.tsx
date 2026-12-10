@@ -1,10 +1,34 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AuthStore } from "../stroes/authStroes";
 import { ChatStore } from "../stroes/chatStore";
 import ConversationList from "../components/ConversationList";
 import SearchUsers from "../components/SearchUsers";
 import MessageList from "../components/MessageList";
 import MessageInput from "../components/MessageInput";
+
+function formatLastSeen(isoStr: string | null, nowMs: number): string {
+  if (!isoStr) return "Offline";
+  const date = new Date(isoStr);
+  if (Number.isNaN(date.getTime())) return "Offline";
+
+  const diffMs = nowMs - date.getTime();
+  if (diffMs < 60_000) return "Last seen just now";
+  const diffMins = Math.floor(diffMs / 60_000);
+  if (diffMins < 60) return `Last seen ${diffMins}m ago`;
+
+  const now = new Date(nowMs);
+  const timeStr = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === now.toDateString()) {
+    return `Last seen today at ${timeStr}`;
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return `Last seen yesterday at ${timeStr}`;
+  }
+  const dateStr = date.toLocaleDateString([], { month: "short", day: "numeric" });
+  return `Last seen ${dateStr} at ${timeStr}`;
+}
 
 export default function ChatPage() {
   const user = AuthStore((s) => s.user);
@@ -13,8 +37,17 @@ export default function ChatPage() {
   const initSocket = ChatStore((s) => s.initSocket);
   const teardown = ChatStore((s) => s.teardown);
   const conversations = ChatStore((s) => s.conversations);
+  const presenceByUser = ChatStore((s) => s.presenceByUser);
   const activeId = ChatStore((s) => s.activeConversationId);
   const setActiveConversation = ChatStore((s) => s.setActiveConversation);
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Refresh relative "last seen" labels periodically
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Mobile: show sidebar when no conversation is active
   const mobileSidebarOpen = !activeId;
@@ -25,9 +58,16 @@ export default function ChatPage() {
     return () => teardown();
   }, [initSocket, teardown]);
 
-  // Find the active conversation to show the header name
+  // Find the active conversation to show the header name & presence
   const activeConversation = conversations.find((c) => c.id === activeId);
   const chatPartnerName = activeConversation?.other_username ?? "Chat";
+  const partnerPresence = activeConversation?.other_user_id
+    ? presenceByUser[activeConversation.other_user_id]
+    : undefined;
+  const isPartnerOnline =
+    partnerPresence?.is_online ?? activeConversation?.is_online ?? false;
+  const partnerLastSeen =
+    partnerPresence?.last_seen ?? activeConversation?.last_seen ?? null;
 
   function getInitials(name: string) {
     return name.slice(0, 2).toUpperCase();
@@ -88,8 +128,8 @@ export default function ChatPage() {
               <div>
                 <div className="chat-header-name">{chatPartnerName}</div>
                 <div className="chat-header-status">
-                  <span className="status-dot" />
-                  Online
+                  <span className={`status-dot${isPartnerOnline ? "" : " offline"}`} />
+                  {isPartnerOnline ? "Online" : formatLastSeen(partnerLastSeen, nowMs)}
                 </div>
               </div>
             </div>

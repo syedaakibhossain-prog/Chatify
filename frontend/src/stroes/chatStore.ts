@@ -13,6 +13,11 @@ interface TypingEntry {
   at: number;
 }
 
+export interface PresenceEntry {
+  is_online: boolean;
+  last_seen?: string | null;
+}
+
 interface ChatState {
   // ── Data ──────────────────────────────────────────────────────────
   conversations: Conversation[];
@@ -21,6 +26,8 @@ interface ChatState {
   activeConversationId: string | null;
   /** { conversationId: { userId: TypingEntry } } */
   typingUsers: Record<string, Record<string, TypingEntry>>;
+  /** { userId: PresenceEntry } */
+  presenceByUser: Record<string, PresenceEntry>;
   conversationsLoaded: boolean;
 
   // ── Actions ───────────────────────────────────────────────────────
@@ -106,11 +113,52 @@ export const ChatStore = create<ChatState>((set, get) => {
       case "conversation:new": {
         // Another user started a conversation with me — add it to the sidebar
         // immediately so I don't have to refresh.
-        const { id, other_username } = msg;
+        const { id, other_username, other_user_id, is_online, last_seen } = msg;
         set((s) => {
-          if (s.conversations.find((c) => c.id === id)) return s;
-          return { conversations: [{ id, other_username }, ...s.conversations] };
+          const nextPresence =
+            other_user_id !== undefined
+              ? {
+                  ...s.presenceByUser,
+                  [other_user_id]: {
+                    is_online: Boolean(is_online),
+                    last_seen: last_seen ?? null,
+                  },
+                }
+              : s.presenceByUser;
+          if (s.conversations.find((c) => c.id === id)) {
+            return { presenceByUser: nextPresence };
+          }
+          return {
+            presenceByUser: nextPresence,
+            conversations: [
+              { id, other_username, other_user_id, is_online, last_seen },
+              ...s.conversations,
+            ],
+          };
         });
+        break;
+      }
+
+      case "presence:update": {
+        const { user_id, is_online, last_seen } = msg;
+        set((s) => ({
+          presenceByUser: {
+            ...s.presenceByUser,
+            [user_id]: {
+              is_online,
+              last_seen: last_seen ?? s.presenceByUser[user_id]?.last_seen ?? null,
+            },
+          },
+          conversations: s.conversations.map((c) =>
+            c.other_user_id === user_id
+              ? {
+                  ...c,
+                  is_online,
+                  last_seen: last_seen ?? c.last_seen ?? null,
+                }
+              : c
+          ),
+        }));
         break;
       }
 
@@ -144,6 +192,7 @@ export const ChatStore = create<ChatState>((set, get) => {
     messages: {},
     activeConversationId: null,
     typingUsers: {},
+    presenceByUser: {},
     conversationsLoaded: false,
 
     // ── initSocket ─────────────────────────────────────────────────
@@ -160,6 +209,7 @@ export const ChatStore = create<ChatState>((set, get) => {
         messages: {},
         activeConversationId: null,
         typingUsers: {},
+        presenceByUser: {},
         conversationsLoaded: false,
       });
     },
@@ -168,8 +218,22 @@ export const ChatStore = create<ChatState>((set, get) => {
     loadConversations: async () => {
       try {
         // Single API call: backend returns ConversationResponse[]
-        const convs = await conversationApi.list();
-        set({ conversations: Array.isArray(convs) ? convs : [], conversationsLoaded: true });
+        const raw = await conversationApi.list();
+        const convs = Array.isArray(raw) ? raw : [];
+        const presenceByUser: Record<string, PresenceEntry> = {};
+        for (const c of convs) {
+          if (c.other_user_id) {
+            presenceByUser[c.other_user_id] = {
+              is_online: Boolean(c.is_online),
+              last_seen: c.last_seen ?? null,
+            };
+          }
+        }
+        set((s) => ({
+          conversations: convs,
+          presenceByUser: { ...presenceByUser, ...s.presenceByUser },
+          conversationsLoaded: true,
+        }));
       } catch {
         set({ conversationsLoaded: true });
       }
@@ -237,8 +301,22 @@ export const ChatStore = create<ChatState>((set, get) => {
     // ── addConversation ────────────────────────────────────────────
     addConversation: (conv: Conversation) => {
       set((s) => {
-        if (s.conversations.find((c) => c.id === conv.id)) return s;
-        return { conversations: [conv, ...s.conversations] };
+        const nextPresence = conv.other_user_id
+          ? {
+              ...s.presenceByUser,
+              [conv.other_user_id]: {
+                is_online: Boolean(conv.is_online),
+                last_seen: conv.last_seen ?? null,
+              },
+            }
+          : s.presenceByUser;
+        if (s.conversations.find((c) => c.id === conv.id)) {
+          return { presenceByUser: nextPresence };
+        }
+        return {
+          presenceByUser: nextPresence,
+          conversations: [conv, ...s.conversations],
+        };
       });
     },
   };

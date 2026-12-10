@@ -1,3 +1,6 @@
+import asyncio
+import logging
+import uuid
 from typing import Annotated, TypeAlias
 
 from fastapi import APIRouter, Cookie, Depends, WebSocket, WebSocketDisconnect, status
@@ -10,6 +13,11 @@ from src.message.service import MessageService
 from src.realtime.auth import websocket_auth
 from src.realtime.handler import RealTimeHandler
 from src.realtime.manager import manager
+from src.realtime.presence import (
+    set_user_offline,
+    set_user_online,
+    touch_user_last_seen,
+)
 from src.realtime.schemas import outbound
 from src.sharede_dependencies.shared_dep import (
     get_conversation_service,
@@ -64,6 +72,42 @@ router = APIRouter(
 )
 
 
+async def _broadcast_presence(
+    user_id: uuid.UUID,
+    room_ids: list[uuid.UUID],
+    is_online: bool,
+    last_seen_iso: str,
+) -> None:
+    payload = outbound(
+        "presence:update",
+        user_id=str(user_id),
+        is_online=is_online,
+        last_seen=last_seen_iso,
+    )
+    for cid in room_ids:
+        await manager.broadcast_to_conversation(
+            conversation_id=cid,
+            payload=payload,
+            user_id=user_id,
+        )
+
+
+async def _presence_heartbeat(user_id: uuid.UUID) -> None:
+    interval = max(5, settings.SECONDS_TO_SEND_USER_STATUS)
+    while True:
+        await asyncio.sleep(interval)
+        await set_user_online(user_id)
+        last_seen = await touch_user_last_seen(user_id)
+        room_ids = await manager.rooms_for_user(user_id)
+        if room_ids:
+            await _broadcast_presence(
+                user_id=user_id,
+                room_ids=room_ids,
+                is_online=True,
+                last_seen_iso=last_seen.isoformat(),
+            )
+
+
 @router.websocket("/ws")
 async def websocket_endpoint(
     ws: WebSocket,
@@ -87,21 +131,34 @@ async def websocket_endpoint(
     # 2. Accept
     await ws.accept()
 
-    # 3. Register + join rooms
-    await manager.connect(user.id, ws)
+    # 3. Register + join rooms + mark online
+    is_first_connection = await manager.connect(user.id, ws)
 
     conversation_ids = await conversation_service.get_conversation_ids_for_user(
         db=db,
         user_id=user.id,
-    )
-    await manager.join_conversation(user.id, conversation_ids or [])
+    ) or []
+    await manager.join_conversation(user.id, conversation_ids)
+
+    await set_user_online(user.id)
+    last_seen = await touch_user_last_seen(user.id)
 
     # 4. Greeting
     await ws.send_json(outbound(
         "ready",
         user_id=str(user.id),
-        conversations=[str(cid) for cid in (conversation_ids or [])],
+        conversations=[str(cid) for cid in conversation_ids],
     ))
+
+    if is_first_connection and conversation_ids:
+        await _broadcast_presence(
+            user_id=user.id,
+            room_ids=conversation_ids,
+            is_online=True,
+            last_seen_iso=last_seen.isoformat(),
+        )
+
+    heartbeat_task = asyncio.create_task(_presence_heartbeat(user.id))
 
     # 5. Main loop
     handler = RealTimeHandler(
@@ -117,17 +174,30 @@ async def websocket_endpoint(
             data = await ws.receive_json()
 
             if data.get("type") == "ping":
+                await set_user_online(user.id)
                 await ws.send_json(outbound("pong"))
                 continue
 
             try:
                 await handler.despatch(data)
             except Exception as exc:
-                import logging
                 logging.getLogger(__name__).exception("WS handler error")
                 await ws.send_json(outbound("error", detail=str(exc)))
 
     except WebSocketDisconnect:
         pass
     finally:
-        await manager.disconnect(user.id, ws)
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+
+        is_last_connection, left_rooms = await manager.disconnect_with_rooms(user.id, ws)
+        if is_last_connection:
+            await set_user_offline(user.id)
+            offline_last_seen = await touch_user_last_seen(user.id)
+            if left_rooms:
+                await _broadcast_presence(
+                    user_id=user.id,
+                    room_ids=left_rooms,
+                    is_online=False,
+                    last_seen_iso=offline_last_seen.isoformat(),
+                )

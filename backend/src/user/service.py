@@ -92,6 +92,7 @@ class UserService:
                 return UserResults(
                     id=res.id,
                     username=res.username,
+                    last_seen=res.last_seen,
                 )
             except HTTPException:
                 raise

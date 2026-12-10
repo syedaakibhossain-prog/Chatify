@@ -3,7 +3,6 @@ import { ApiError } from "../api/client";
 import { usersApi } from "../api/users";
 import { conversationApi } from "../api/conversations";
 import { ChatStore } from "../stroes/chatStore";
-import type { Conversation } from "../types";
 
 export default function SearchUsers() {
   const [query, setQuery] = useState("");
@@ -59,12 +58,7 @@ export default function SearchUsers() {
 
   async function startChat(userId: string) {
     try {
-      const raw = await conversationApi.create(userId);
-      // raw is ConversationResponse { id, other_username }
-      const conv: Conversation = {
-        id: raw.id,
-        other_username: raw.other_username,
-      };
+      const conv = await conversationApi.create(userId);
       addConversation(conv);
       await setActive(conv.id);
     } catch {

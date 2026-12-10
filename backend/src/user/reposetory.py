@@ -84,7 +84,8 @@ class UserRepo:
 
         results = UserResults(
             id=res.id,
-            username=res.username
+            username=res.username,
+            last_seen=res.last_seen,
         )
 
         payload = results.model_dump(mode="json")

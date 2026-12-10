@@ -190,6 +190,31 @@ class TestManagerConnectDisconnect:
         ws = _fake_ws()
         await m.disconnect(uuid.uuid4(), ws)  # no error
 
+    @pytest.mark.asyncio
+    async def test_connect_and_disconnect_with_rooms_transitions(self):
+        """Multi-socket connect/disconnect only transitions online/offline on first/last socket."""
+        m = Manager()
+        uid = uuid.uuid4()
+        cid = uuid.uuid4()
+        ws1 = _fake_ws()
+        ws2 = _fake_ws()
+
+        assert await m.connect(uid, ws1) is True
+        assert await m.connect(uid, ws2) is False
+        await m.join_conversation(uid, [cid])
+        assert await m.rooms_for_user(uid) == [cid]
+        assert await m.online_user_ids([uid]) == {uid}
+
+        was_last, rooms = await m.disconnect_with_rooms(uid, ws1)
+        assert was_last is False
+        assert rooms == []
+        assert await m.is_online(uid) is True
+
+        was_last, rooms = await m.disconnect_with_rooms(uid, ws2)
+        assert was_last is True
+        assert rooms == [cid]
+        assert await m.is_online(uid) is False
+
 
 class TestManagerIsOnline:
 

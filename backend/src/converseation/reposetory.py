@@ -213,27 +213,17 @@ class ConversetionRepo:
         self,
         db: AsyncSession,
         user_id: uuid.UUID,
-    ) -> list[tuple[uuid.UUID, str]]:
+    ) -> list[tuple[uuid.UUID, uuid.UUID, str, object]]:
         """
-        Returns a list of (conversation_id, partner_username) tuples for the given user.
-
-        Uses two aliased Member joins to find the *other* participant in each conversation
-        (i.e. the person who is NOT the current user), then joins to User to get their username.
-        Results are ordered by conversation.updated_at descending (most recent first).
-
-        Parameters:
-          db (AsyncSession)  : The async database session.
-          user_id (uuid.UUID): The UUID of the current user.
-
-        Returns:
-          list[tuple[uuid.UUID, str]]: List of (conversation_id, other_user_username) rows.
+        Returns a list of (conversation_id, partner_id, partner_username, partner_last_seen)
+        tuples for the given user, ordered by conversation.updated_at descending.
         """
 
         me = aliased(Member)
         others = aliased(Member)
 
         query = (
-            select(Conversation.id, User.username)
+            select(Conversation.id, User.id, User.username, User.last_seen)
             .join(me, me.conversation_id == Conversation.id)
             .join(others, others.conversation_id == Conversation.id)
             .join(User, User.id == others.user_id)

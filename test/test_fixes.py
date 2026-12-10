@@ -28,6 +28,7 @@ from src.authentication.routes import login, logout, refresh, register  # noqa: 
 from src.authentication.schemas import LoginRequest, UserRequest  # noqa: E402
 from src.authentication.service import AuthService  # noqa: E402
 from src.authentication.reposetory import UserRepository  # noqa: E402
+from src.authentication.utiles import create_access_token  # noqa: E402
 from src.cache.cache import CacheService, _local_cache  # noqa: E402
 from src.config import Settings, settings  # noqa: E402
 from src.converseation.reposetory import ConversetionRepo  # noqa: E402
@@ -37,6 +38,13 @@ from src.main import app  # noqa: E402
 from src.message.reposetory import MessageRepo  # noqa: E402
 from src.model import Conversation, Message, User  # noqa: E402
 from src.realtime.handler import RealTimeHandler  # noqa: E402
+from src.realtime.manager import manager  # noqa: E402
+from src.realtime.presence import (  # noqa: E402
+    get_online_user_ids,
+    set_user_offline,
+    set_user_online,
+    touch_user_last_seen,
+)
 from src.user.reposetory import UserRepo  # noqa: E402
 from src.user.service import UserService  # noqa: E402
 
@@ -53,6 +61,9 @@ class FakeRedis:
     async def set(self, key: str, value: str, ex: int | None = None):
         self.store[key] = value
         return True
+
+    async def mget(self, keys: list[str]):
+        return [self.store.get(k) for k in keys]
 
     async def delete(self, key: str):
         self.store.pop(key, None)
@@ -240,7 +251,7 @@ class TestBackendFixesWithDb(unittest.IsolatedAsyncioTestCase):
 
             # Initially c13 is newer than c12
             convs = await conv_repo.get_conversation_list_with_partners(db, u1_id)
-            self.assertEqual([cid for cid, _ in convs], [c13.id, c12.id])
+            self.assertEqual([row[0] for row in convs], [c13.id, c12.id])
 
             # Sending a message in c12 bumps its updated_at above c13
             msg_repo = MessageRepo()
@@ -251,7 +262,7 @@ class TestBackendFixesWithDb(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(sent.is_read)
 
             convs_after = await conv_repo.get_conversation_list_with_partners(db, u1_id)
-            self.assertEqual([cid for cid, _ in convs_after], [c12.id, c13.id])
+            self.assertEqual([row[0] for row in convs_after], [c12.id, c13.id])
 
     async def test_message_pagination_and_ordering(self):
         async with self.session_factory() as db:
@@ -293,6 +304,62 @@ class TestBackendFixesWithDb(unittest.IsolatedAsyncioTestCase):
             serialized = RealTimeHandler._serialize(page1.messages[0])
             self.assertIn("is_read", serialized)
             self.assertTrue(serialized["is_read"])
+
+    async def test_presence_tracking_last_seen_and_conversation_list(self):
+        redis = FakeRedis()
+        cache = CacheService(redis)
+
+        async with self.session_factory() as db:
+            alice = User(username="palice", email="palice@example.com", hashed_password="h")
+            bob = User(username="pbob", email="pbob@example.com", hashed_password="h")
+            db.add_all([alice, bob])
+            await db.commit()
+            await db.refresh(alice)
+            await db.refresh(bob)
+
+            conv_repo = ConversetionRepo(cache)
+            await conv_repo.create_conversation_with_member(
+                db, f"{min(alice.id, bob.id)}:{max(alice.id, bob.id)}", [alice.id, bob.id]
+            )
+
+            # Redis presence set / mget / delete
+            await set_user_online(bob.id, redis_client=redis)
+            online = await get_online_user_ids([bob.id], local_online=set(), redis_client=redis)
+            self.assertEqual(online, {bob.id})
+            await set_user_offline(bob.id, redis_client=redis)
+            offline = await get_online_user_ids([bob.id], local_online=set(), redis_client=redis)
+            self.assertEqual(offline, set())
+
+            # Update last_seen using short-lived session factory
+            old_last_seen = bob.last_seen
+            await asyncio.sleep(0.01)
+            touched = await touch_user_last_seen(bob.id, session_factory=self.session_factory)
+            await db.refresh(bob)
+            self.assertGreaterEqual(
+                bob.last_seen.replace(tzinfo=datetime.timezone.utc),
+                old_last_seen.replace(tzinfo=datetime.timezone.utc),
+            )
+            self.assertIsNotNone(touched)
+
+            # Conversation list reports partner is_online via Manager + last_seen
+            user_repo = UserRepo(cahe_ser=cache, background_task=None)
+            user_svc = UserService(repo=user_repo, cache_ser=cache)
+            conv_svc = ConversationService(conv_repo, user_svc, cache)
+            alice_token = create_access_token(alice.id)
+
+            fake_bob_ws = AsyncMock()
+            await manager.connect(bob.id, fake_bob_ws)
+            try:
+                list_online = await conv_svc.get_coversation_list(db, alice_token)
+                self.assertEqual(len(list_online), 1)
+                self.assertEqual(list_online[0].other_user_id, bob.id)
+                self.assertTrue(list_online[0].is_online)
+                self.assertIsNotNone(list_online[0].last_seen)
+            finally:
+                await manager.disconnect(bob.id, fake_bob_ws)
+
+            list_offline = await conv_svc.get_coversation_list(db, alice_token)
+            self.assertFalse(list_offline[0].is_online)
 
 
 if __name__ == "__main__":

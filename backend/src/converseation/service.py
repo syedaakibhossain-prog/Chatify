@@ -9,6 +9,8 @@ from src.converseation.reposetory import ConversetionRepo
 from src.converseation.schemas import ConversationResponse
 from src.dependences import resolve_user_from_token
 from src.model import Conversation
+from src.realtime.manager import manager
+from src.realtime.presence import get_online_user_ids
 from src.user.service import UserService
 
 logger = logging.getLogger(__name__)
@@ -77,9 +79,15 @@ class ConversationService:
         )
 
         if existing_conversation :
+            online_ids = await get_online_user_ids(
+                [user1.id], await manager.online_user_ids([user1.id])
+            )
             return ConversationResponse(
                 id=existing_conversation.id,
-                other_username=user1.username
+                other_username=user1.username,
+                other_user_id=user1.id,
+                is_online=user1.id in online_ids,
+                last_seen=user1.last_seen,
             )
 
         user_ids = [user1.id , sender_id]
@@ -90,11 +98,15 @@ class ConversationService:
             user_ids
         )
 
-
-
+        online_ids = await get_online_user_ids(
+            [user1.id], await manager.online_user_ids([user1.id])
+        )
         return ConversationResponse(
             id=conversation.id,
-            other_username=user1.username
+            other_username=user1.username,
+            other_user_id=user1.id,
+            is_online=user1.id in online_ids,
+            last_seen=user1.last_seen,
         )
 
     # @dec: get conversation useing conversation id
@@ -147,9 +159,18 @@ class ConversationService:
         )
 
         rows = await self.repo.get_conversation_list_with_partners(db, is_user.id)
+        partner_ids = [partner_id for _, partner_id, _, _ in rows]
+        local_online = await manager.online_user_ids(partner_ids)
+        online_ids = await get_online_user_ids(partner_ids, local_online)
         return [
-            ConversationResponse(id=conv_id, other_username=username)
-            for conv_id, username in rows
+            ConversationResponse(
+                id=conv_id,
+                other_username=username,
+                other_user_id=partner_id,
+                is_online=partner_id in online_ids,
+                last_seen=last_seen,
+            )
+            for conv_id, partner_id, username, last_seen in rows
         ]
 
     # @dec: check if the user is member of the conversation

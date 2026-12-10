@@ -331,6 +331,22 @@ html, body, #root {
   background: var(--accent);
 }
 
+.conv-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.conv-online-badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--success);
+  border: 2px solid var(--bg-subtle);
+}
+
 .conv-avatar {
   width: 40px;
   height: 40px;
@@ -346,7 +362,23 @@ html, body, #root {
   flex-shrink: 0;
 }
 
-.conv-item.active .conv-avatar {
+.conv-item.active .conv-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.conv-online-badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--success);
+  border: 2px solid var(--bg-subtle);
+}
+
+.conv-avatar {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--text-inverse);
@@ -470,6 +502,9 @@ html, body, #root {
   border-radius: 50%;
   background: var(--success);
   flex-shrink: 0;
+}
+.status-dot.offline {
+  background: var(--text-muted);
 }
 
 /* ═══════════════════════════════════════════

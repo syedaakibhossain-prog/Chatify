@@ -34,70 +34,99 @@ class Manager :
     # lifecycle
     async def connect(
         self,
-        user_id : uuid.UUID,
-        ws : WebSocket
-    ) -> None :
+        user_id: uuid.UUID,
+        ws: WebSocket,
+    ) -> bool:
         """
         Registers a new WebSocket connection for a user.
 
-        Parameters:
-          user_id (uuid.UUID): The UUID of the connecting user.
-          ws (WebSocket)     : The WebSocket connection to register.
-
         Returns:
-          None
+          bool: True if this is the user's first active socket (went online).
         """
-
-        async with self._lock :
+        async with self._lock:
+            was_offline = not bool(self._user_socket.get(user_id))
             self._user_socket[user_id].add(ws)
+            return was_offline
+
+    async def disconnect_with_rooms(
+        self,
+        user_id: uuid.UUID,
+        ws: WebSocket,
+    ) -> tuple[bool, list[uuid.UUID]]:
+        """
+        Removes a WebSocket connection for a user and returns whether this was
+        their last active socket along with the conversation rooms they left.
+        """
+        async with self._lock:
+            socket = self._user_socket.get(user_id)
+
+            if not socket:
+                return False, []
+
+            socket.discard(ws)
+            if not socket:
+                del self._user_socket[user_id]
+                left_rooms = [
+                    cid
+                    for cid, members in self._conversation_rooms.items()
+                    if user_id in members
+                ]
+                for members in self._conversation_rooms.values():
+                    members.discard(user_id)
+                return True, left_rooms
+
+            return False, []
 
     async def disconnect(
         self,
-        user_id : uuid.UUID,
-        ws : WebSocket
-    ) -> None :
+        user_id: uuid.UUID,
+        ws: WebSocket,
+    ) -> bool:
         """
         Removes a WebSocket connection for a user.
 
         If this was the user's last active socket, also removes them from all
         conversation rooms so they no longer receive broadcasts.
 
-        Parameters:
-          user_id (uuid.UUID): The UUID of the disconnecting user.
-          ws (WebSocket)     : The WebSocket connection to remove.
-
         Returns:
-          None
+          bool: True if this was the user's last active socket (went offline).
         """
-
-        async with self._lock :
-            socket = self._user_socket.get(user_id)
-
-            if not socket :
-                return
-
-            socket.discard(ws)
-            if not socket :
-                del self._user_socket[user_id]
-                for members in self._conversation_rooms.values() :
-                    members.discard(user_id)
+        was_last, _ = await self.disconnect_with_rooms(user_id, ws)
+        return was_last
 
     async def is_online(
         self,
-        user_id : uuid.UUID
-    ) -> bool :
+        user_id: uuid.UUID,
+    ) -> bool:
         """
         Checks whether a user currently has at least one active WebSocket connection.
-
-        Parameters:
-          user_id (uuid.UUID): The UUID of the user to check.
-
-        Returns:
-          bool: True if the user has at least one open socket, False otherwise.
         """
-
-        async with self._lock :
+        async with self._lock:
             return bool(self._user_socket.get(user_id))
+
+    async def online_user_ids(
+        self,
+        user_ids: list[uuid.UUID] | set[uuid.UUID],
+    ) -> set[uuid.UUID]:
+        """
+        Returns the subset of user_ids that currently have at least one active socket.
+        """
+        async with self._lock:
+            return {uid for uid in user_ids if self._user_socket.get(uid)}
+
+    async def rooms_for_user(
+        self,
+        user_id: uuid.UUID,
+    ) -> list[uuid.UUID]:
+        """
+        Returns the conversation room IDs that user_id is currently present in.
+        """
+        async with self._lock:
+            return [
+                cid
+                for cid, members in self._conversation_rooms.items()
+                if user_id in members
+            ]
 
 
     # rooms
