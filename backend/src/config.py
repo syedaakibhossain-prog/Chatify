@@ -55,9 +55,9 @@ class Settings(BaseSettings):
     # ─── Auth ────────────────────────────────────────────
     JWT_ACCESS_SECRET_KEY: str
     JWT_REFRESH_SECRET_KEY: str
-    ENCRYPTION_ALGORITHM: str
-    ACCESS_TOKEN_EXPIRE_MINUTES: int
-    REFRESH_TOKEN_EXPIRE_MINUTES: int
+    ENCRYPTION_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 30   # 30 days
 
 
     # ─── Redis ───────────────────────────────────────────

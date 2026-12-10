@@ -73,6 +73,19 @@ class TestConfigFixes(unittest.TestCase):
         self.assertTrue(prod.cookie_secure)
         self.assertEqual(prod.cookie_samesite, "none")
 
+    def test_render_env_without_optional_auth_tuning_vars(self):
+        # Simulates Render where .env is absent and only secrets/URLs are set
+        render_like = Settings(
+            _env_file=None,
+            ENVIRONMENT="production",
+            DATABASE_URL="postgresql://user:pass@host/db",
+            JWT_ACCESS_SECRET_KEY="a" * 32,
+            JWT_REFRESH_SECRET_KEY="b" * 32,
+        )
+        self.assertEqual(render_like.ENCRYPTION_ALGORITHM, "HS256")
+        self.assertEqual(render_like.ACCESS_TOKEN_EXPIRE_MINUTES, 30)
+        self.assertEqual(render_like.REFRESH_TOKEN_EXPIRE_MINUTES, 43200)
+
     def test_origin_allowed_matches_cors_rules(self):
         s = Settings(ALLOWED_ORIGINS="https://chatify.example.com")
         self.assertTrue(s.is_origin_allowed("https://chatify.example.com"))
