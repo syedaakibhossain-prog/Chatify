@@ -24,7 +24,14 @@ export default function RegisterPage() {
   return (
     <div className="auth-bg">
       <form className="auth-card" onSubmit={handleSubmit} noValidate>
-        <div className="auth-logo">Chatify</div>
+        <div className="auth-brand">
+          <div className="sidebar-logo-mark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+          </div>
+          <div className="auth-logo">Chatify</div>
+        </div>
         <p className="auth-subtitle">Real-time conversations, instantly.</p>
 
         <h1 className="auth-title">Create account</h1>
@@ -41,8 +48,10 @@ export default function RegisterPage() {
             onChange={(e) => setUsername(e.target.value)}
             autoFocus
             required
+            minLength={3}
             maxLength={20}
           />
+          <div className="auth-hint">3–20 characters</div>
         </div>
 
         <div className="auth-field">
@@ -68,7 +77,9 @@ export default function RegisterPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
+            minLength={8}
           />
+          <div className="auth-hint">At least 8 characters</div>
         </div>
 
         <button

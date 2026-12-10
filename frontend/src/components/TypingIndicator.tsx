@@ -11,13 +11,15 @@ export default function TypingIndicator({ names }: Props) {
       : `${names.slice(0, 2).join(", ")} are typing`;
 
   return (
-    <div className="typing-indicator">
-      <div className="typing-dots">
-        <span />
-        <span />
-        <span />
+    <div className="typing-indicator" aria-live="polite">
+      <div className="typing-pill">
+        <div className="typing-dots">
+          <span />
+          <span />
+          <span />
+        </div>
+        <span>{label}</span>
       </div>
-      <span>{label}</span>
     </div>
   );
 }

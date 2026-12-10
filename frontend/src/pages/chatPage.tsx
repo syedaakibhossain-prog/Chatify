@@ -40,8 +40,12 @@ export default function ChatPage() {
   const presenceByUser = ChatStore((s) => s.presenceByUser);
   const activeId = ChatStore((s) => s.activeConversationId);
   const setActiveConversation = ChatStore((s) => s.setActiveConversation);
+  const socketStatus = ChatStore((s) => s.socketStatus);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    document.documentElement.dataset.theme === "dark" ? "dark" : "light"
+  );
 
   // Refresh relative "last seen" labels periodically
   useEffect(() => {
@@ -57,6 +61,13 @@ export default function ChatPage() {
     initSocket();
     return () => teardown();
   }, [initSocket, teardown]);
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("chatify-theme", next);
+  }
 
   // Find the active conversation to show the header name & presence
   const activeConversation = conversations.find((c) => c.id === activeId);
@@ -81,50 +92,93 @@ export default function ChatPage() {
     <div className="chat-layout">
       {/* ── Sidebar ── */}
       <aside className={`sidebar${mobileSidebarOpen ? " mobile-visible" : " mobile-hidden"}`}>
-        {/* Logo + User */}
         <header className="sidebar-header">
-          <span className="sidebar-logo">Chatify</span>
+          <div className="sidebar-brand">
+            <div className="sidebar-logo-mark" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+            </div>
+            <span className="sidebar-logo">Chatify</span>
+          </div>
+
           <div className="sidebar-user">
-            <div className="sidebar-avatar">
+            <div className="sidebar-avatar" title={user?.username}>
               {user?.username?.slice(0, 2).toUpperCase() ?? "??"}
             </div>
             <span className="sidebar-username">{user?.username}</span>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              {theme === "dark" ? (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                </svg>
+              )}
+            </button>
+
             <button
               id="logout-btn"
-              className="btn-logout"
+              type="button"
+              className="icon-btn"
               onClick={logout}
               title="Log out"
+              aria-label="Log out"
             >
-              ↪
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
             </button>
           </div>
         </header>
 
-        {/* User Search */}
         <SearchUsers />
-
-        {/* Conversation List */}
         <ConversationList />
       </aside>
 
       {/* ── Chat Main ── */}
       <main className={`chat-main${!mobileSidebarOpen ? " mobile-visible" : " mobile-hidden"}`}>
+        {socketStatus === "reconnecting" && (
+          <div className="ws-banner" role="status" aria-live="polite">
+            <span className="ws-banner-dot" />
+            Reconnecting to live chat…
+          </div>
+        )}
+
         {activeId ? (
           <>
-            {/* Chat header */}
             <div className="chat-header">
-              {/* Back button — only visible on mobile */}
               <button
                 id="back-to-sidebar-btn"
+                type="button"
                 className="btn-back-mobile"
                 onClick={handleBackToSidebar}
                 aria-label="Back to conversations"
               >
-                ←
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
               </button>
-              <div className="chat-header-avatar">
-                {getInitials(chatPartnerName)}
+
+              <div className="chat-header-avatar-wrap">
+                <div className="chat-header-avatar">
+                  {getInitials(chatPartnerName)}
+                </div>
+                {isPartnerOnline && <span className="conv-online-badge" aria-label="Online" />}
               </div>
+
               <div>
                 <div className="chat-header-name">{chatPartnerName}</div>
                 <div className="chat-header-status">
@@ -134,18 +188,19 @@ export default function ChatPage() {
               </div>
             </div>
 
-            {/* Messages */}
             <MessageList conversationId={activeId} />
-
-            {/* Input */}
             <MessageInput conversationId={activeId} />
           </>
         ) : (
           <div className="chat-empty">
-            <div className="chat-empty-icon">💬</div>
+            <div className="chat-empty-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+            </div>
             <div className="chat-empty-title">Welcome to Chatify</div>
             <div className="chat-empty-sub">
-              Select a conversation from the sidebar, or search for a user to start chatting.
+              Pick a conversation from the sidebar or search for a username to start messaging.
             </div>
           </div>
         )}

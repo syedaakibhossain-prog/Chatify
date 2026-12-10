@@ -1,6 +1,7 @@
-import type { WsInbound } from "../types";
+import type { SocketStatus, WsInbound } from "../types";
 
 type Listener = (msg: WsInbound) => void;
+type StatusListener = (status: SocketStatus) => void;
 
 function getWsUrl(): string {
   const configured = (import.meta.env.VITE_WS_URL ?? "").replace(/\/+$/, "");
@@ -21,15 +22,34 @@ function getWsUrl(): string {
 class ChatSocket {
   private ws: WebSocket | null = null;
   private listeners = new Set<Listener>();
+  private statusListeners = new Set<StatusListener>();
+  private status: SocketStatus = "disconnected";
   private pingInterval: ReturnType<typeof setInterval> | null = null;
   private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
   private shouldReconnect = false;
   private reconnectDelay = 2000;
 
-  connect(): void {
+  private _setStatus(next: SocketStatus): void {
+    if (this.status === next) return;
+    this.status = next;
+    this.statusListeners.forEach((fn) => fn(next));
+  }
+
+  getStatus(): SocketStatus {
+    return this.status;
+  }
+
+  subscribeStatus(fn: StatusListener): () => void {
+    this.statusListeners.add(fn);
+    fn(this.status);
+    return () => this.statusListeners.delete(fn);
+  }
+
+  connect(isReconnect = false): void {
     if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
 
     this.shouldReconnect = true;
+    this._setStatus(isReconnect ? "reconnecting" : "connecting");
 
     const url = getWsUrl();
 
@@ -37,6 +57,7 @@ class ChatSocket {
 
     this.ws.onopen = () => {
       this.reconnectDelay = 2000;
+      this._setStatus("connected");
       this._startPing();
     };
 
@@ -51,11 +72,15 @@ class ChatSocket {
 
     this.ws.onclose = () => {
       this._stopPing();
+      this.ws = null;
       if (this.shouldReconnect) {
+        this._setStatus("reconnecting");
         this.reconnectTimeout = setTimeout(() => {
           this.reconnectDelay = Math.min(this.reconnectDelay * 1.5, 15000);
-          this.connect();
+          this.connect(true);
         }, this.reconnectDelay);
+      } else {
+        this._setStatus("disconnected");
       }
     };
 
@@ -66,10 +91,14 @@ class ChatSocket {
 
   disconnect(): void {
     this.shouldReconnect = false;
-    if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
+    if (this.reconnectTimeout) {
+      clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = null;
+    }
     this._stopPing();
     this.ws?.close();
     this.ws = null;
+    this._setStatus("disconnected");
   }
 
   isConnected(): boolean {

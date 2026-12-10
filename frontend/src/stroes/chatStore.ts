@@ -5,6 +5,7 @@ import { chatSocket } from "../realtime/socket";
 import type {
   Conversation,
   Message,
+  SocketStatus,
   WsInbound,
 } from "../types";
 
@@ -29,6 +30,10 @@ interface ChatState {
   /** { userId: PresenceEntry } */
   presenceByUser: Record<string, PresenceEntry>;
   conversationsLoaded: boolean;
+  socketStatus: SocketStatus;
+  hasMoreByConv: Record<string, boolean>;
+  loadingMoreByConv: Record<string, boolean>;
+  unreadCountByConv: Record<string, number>;
 
   // ── Actions ───────────────────────────────────────────────────────
   initSocket: () => void;
@@ -36,7 +41,9 @@ interface ChatState {
   loadConversations: () => Promise<void>;
   setActiveConversation: (id: string | null) => Promise<void>;
   loadMessages: (conversationId: string) => Promise<void>;
+  loadOlderMessages: (conversationId: string) => Promise<void>;
   sendMessage: (conversationId: string, content: string) => void;
+  retryMessage: (conversationId: string, tempId: string) => void;
   addConversation: (conv: Conversation) => void;
 }
 
@@ -53,20 +60,29 @@ function bumpConversation(
 }
 
 export const ChatStore = create<ChatState>((set, get) => {
-  // Cleanup ref for WS subscription
+  // Cleanup refs for WS subscriptions
   let _unsubscribe: (() => void) | null = null;
+  let _unsubscribeStatus: (() => void) | null = null;
 
   // ── WebSocket frame handler ───────────────────────────────────────
   function handleWsFrame(msg: WsInbound): void {
     switch (msg.type) {
       case "message:new": {
         const { message } = msg;
+        const isActive = get().activeConversationId === message.conversation_id;
+        if (isActive) {
+          chatSocket.sendMessageRead(message.conversation_id);
+        }
         set((s) => {
           const prev = s.messages[message.conversation_id] ?? [];
           // avoid duplicates (might also come as ack)
           if (prev.find((m) => m.id === message.id)) return s;
+          const prevUnread = s.unreadCountByConv[message.conversation_id] ?? 0;
           return {
             conversations: bumpConversation(s.conversations, message.conversation_id),
+            unreadCountByConv: isActive
+              ? s.unreadCountByConv
+              : { ...s.unreadCountByConv, [message.conversation_id]: prevUnread + 1 },
             messages: {
               ...s.messages,
               [message.conversation_id]: [...prev, message],
@@ -194,15 +210,27 @@ export const ChatStore = create<ChatState>((set, get) => {
     typingUsers: {},
     presenceByUser: {},
     conversationsLoaded: false,
+    socketStatus: "disconnected",
+    hasMoreByConv: {},
+    loadingMoreByConv: {},
+    unreadCountByConv: {},
 
     // ── initSocket ─────────────────────────────────────────────────
     initSocket: () => {
+      _unsubscribeStatus?.();
+      _unsubscribeStatus = chatSocket.subscribeStatus((socketStatus) => {
+        set({ socketStatus });
+      });
+      _unsubscribe?.();
       chatSocket.connect();
       _unsubscribe = chatSocket.subscribe(handleWsFrame);
     },
 
     teardown: () => {
       _unsubscribe?.();
+      _unsubscribe = null;
+      _unsubscribeStatus?.();
+      _unsubscribeStatus = null;
       chatSocket.disconnect();
       set({
         conversations: [],
@@ -211,6 +239,10 @@ export const ChatStore = create<ChatState>((set, get) => {
         typingUsers: {},
         presenceByUser: {},
         conversationsLoaded: false,
+        socketStatus: "disconnected",
+        hasMoreByConv: {},
+        loadingMoreByConv: {},
+        unreadCountByConv: {},
       });
     },
 
@@ -241,7 +273,12 @@ export const ChatStore = create<ChatState>((set, get) => {
 
     // ── setActiveConversation ──────────────────────────────────────
     setActiveConversation: async (id: string | null) => {
-      set({ activeConversationId: id });
+      set((s) => ({
+        activeConversationId: id,
+        unreadCountByConv: id
+          ? { ...s.unreadCountByConv, [id]: 0 }
+          : s.unreadCountByConv,
+      }));
       if (!id) return;
       chatSocket.sendMessageRead(id);
 
@@ -254,16 +291,67 @@ export const ChatStore = create<ChatState>((set, get) => {
     // ── loadMessages ───────────────────────────────────────────────
     loadMessages: async (conversationId: string) => {
       try {
-        const res = await messagesApi.getMessages(conversationId);
+        const res = await messagesApi.getMessages(conversationId, { limit: 60 });
         set((s) => ({
           messages: {
             ...s.messages,
             [conversationId]: res?.messages ?? [],
           },
+          hasMoreByConv: {
+            ...s.hasMoreByConv,
+            [conversationId]: Boolean(res?.has_more),
+          },
         }));
       } catch {
         set((s) => ({
           messages: { ...s.messages, [conversationId]: [] },
+          hasMoreByConv: { ...s.hasMoreByConv, [conversationId]: false },
+        }));
+      }
+    },
+
+    // ── loadOlderMessages ──────────────────────────────────────────
+    loadOlderMessages: async (conversationId: string) => {
+      const state = get();
+      if (state.loadingMoreByConv[conversationId] || !state.hasMoreByConv[conversationId]) {
+        return;
+      }
+      const current = state.messages[conversationId] ?? [];
+      const oldestConfirmed = current.find((m) => !m.pending && !m.failed);
+      if (!oldestConfirmed) return;
+
+      set((s) => ({
+        loadingMoreByConv: { ...s.loadingMoreByConv, [conversationId]: true },
+      }));
+
+      try {
+        const res = await messagesApi.getMessages(conversationId, {
+          limit: 50,
+          before: oldestConfirmed.created_at,
+        });
+        const older = res?.messages ?? [];
+        set((s) => {
+          const existing = s.messages[conversationId] ?? [];
+          const existingIds = new Set(existing.map((m) => m.id));
+          const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+          return {
+            messages: {
+              ...s.messages,
+              [conversationId]: [...uniqueOlder, ...existing],
+            },
+            hasMoreByConv: {
+              ...s.hasMoreByConv,
+              [conversationId]: Boolean(res?.has_more),
+            },
+            loadingMoreByConv: {
+              ...s.loadingMoreByConv,
+              [conversationId]: false,
+            },
+          };
+        });
+      } catch {
+        set((s) => ({
+          loadingMoreByConv: { ...s.loadingMoreByConv, [conversationId]: false },
         }));
       }
     },
@@ -294,6 +382,26 @@ export const ChatStore = create<ChatState>((set, get) => {
         messages: {
           ...s.messages,
           [conversationId]: [...(s.messages[conversationId] ?? []), entry],
+        },
+      }));
+    },
+
+    // ── retryMessage ───────────────────────────────────────────────
+    retryMessage: (conversationId: string, tempId: string) => {
+      const existing = (get().messages[conversationId] ?? []).find(
+        (m) => m.temp_id === tempId
+      );
+      if (!existing) return;
+
+      const sent = chatSocket.sendMessage(conversationId, existing.content, tempId);
+      set((s) => ({
+        messages: {
+          ...s.messages,
+          [conversationId]: (s.messages[conversationId] ?? []).map((m) =>
+            m.temp_id === tempId
+              ? { ...m, pending: sent, failed: !sent }
+              : m
+          ),
         },
       }));
     },

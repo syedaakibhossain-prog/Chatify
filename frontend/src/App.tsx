@@ -5,6 +5,16 @@ import LoginPage from "./pages/loginPage";
 import RegisterPage from "./pages/registerPage";
 import { AuthStore } from "./stroes/authStroes";
 
+function initTheme() {
+  const saved = localStorage.getItem("chatify-theme");
+  if (saved === "dark" || saved === "light") {
+    document.documentElement.dataset.theme = saved;
+  } else {
+    const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+    document.documentElement.dataset.theme = prefersDark ? "dark" : "light";
+  }
+}
+
 function RequireAuth({ children }: { children: React.ReactElement }) {
   const status = AuthStore((s) => s.status);
 
@@ -24,6 +34,7 @@ export default function App() {
   const bootstrap = AuthStore((s) => s.bootstrap);
 
   useEffect(() => {
+    initTheme();
     bootstrap();
   }, [bootstrap]);
 

@@ -95,6 +95,12 @@ export interface WsPresenceUpdate {
   last_seen?: string | null;
 }
 
+export type SocketStatus =
+  | "disconnected"
+  | "connecting"
+  | "connected"
+  | "reconnecting";
+
 export type WsInbound =
   | WsReady
   | WsPong
